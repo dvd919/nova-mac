@@ -18,7 +18,8 @@
 # brings Nova's code up to date (one more code to approve).
 #
 # NOVA_SETUP_DRY=1 says what it would do and changes nothing.
-# Not yet run on a real Mac (written 2026-11-28); bash 3.2, the one macOS ships.
+# Run on a real Mac by .github/workflows/mac-verify.yml (all but the code
+# approval itself); bash 3.2, the one macOS ships.
 
 set -u
 
@@ -27,6 +28,10 @@ REPO="${NOVA_HOME:-$HOME/nova}"
 SLUG="dvd919/nova"
 # Piped from curl, stdin is the script itself: questions go to the keyboard.
 TTY=/dev/tty
+# Homebrew (since 2026) shows its plan and waits for a y before it installs
+# anything that brings other packages along: this setup has already been
+# asked for, so it does not ask again.
+export HOMEBREW_NO_ASK=1
 
 step() { printf '\n== %s\n' "$*"; }
 note() { printf '   %s\n' "$*"; }
@@ -100,24 +105,32 @@ note "  1. open github.com/login/device   2. type the code   3. press Authorize"
 note "Here on the Mac, press Return when it asks. No browser needs to open here."
 trap 'signout' EXIT
 trap 'stop "interrupted"' INT TERM
-if [ -z "$DRY" ]; then
+if [ -n "$DRY" ]; then
+  note "would run: gh auth login (code approved on the owner's own device)"
+elif [ -n "${GH_TOKEN:-}" ]; then
+  # The unattended check on a rented Mac (.github/workflows/mac-verify.yml)
+  # hands a token in: nobody is there to approve a code.
+  note "a GitHub token was handed in (GH_TOKEN): no code to approve"
+else
   # GH_BROWSER=true: nothing opens on the Mac, the code is approved elsewhere.
   GH_BROWSER=/usr/bin/true "$GH" auth login --hostname github.com --git-protocol https --web < "$TTY" \
     || stop "the code was not approved in time. Run this again."
-  "$GH" auth setup-git --hostname github.com >/dev/null 2>&1
-else
-  note "would run: gh auth login (code approved on the owner's own device)"
 fi
+# git asks the GitHub tool for the sign-in for these commands only: nothing
+# about GitHub is written into the Mac's git settings.
+URL="https://github.com/$SLUG.git"
+BRANCH="${NOVA_BRANCH:-main}"
+fetch() { run git -c credential.helper= -c "credential.helper=!$GH auth git-credential" "$@"; }
 if [ -d "$REPO/.git" ]; then
   note "bringing $REPO up to date"
-  run git -C "$REPO" remote remove origin 2>/dev/null
-  run git -C "$REPO" remote add origin "https://github.com/$SLUG.git"
-  run git -C "$REPO" pull -q --ff-only origin main \
+  fetch -C "$REPO" pull -q --ff-only "$URL" "$BRANCH" \
     || note "Nova's code could not be updated (files were changed on the Mac?). Her old version still runs."
 else
   note "copying Nova into $REPO"
-  run git clone -q -b main "https://github.com/$SLUG.git" "$REPO" \
+  fetch clone -q -b "$BRANCH" "$URL" "$REPO" \
     || stop "Nova's code could not be fetched. Was the code approved with the GitHub account that owns $SLUG? Run this again."
+  # The Mac keeps no address to pull from: the typed line is how she updates.
+  run git -C "$REPO" remote remove origin
 fi
 signout
 trap - EXIT
