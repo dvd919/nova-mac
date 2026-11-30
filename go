@@ -102,7 +102,8 @@ fi
 step "Fetching Nova (one code to approve)"
 note "A code like ABCD-1234 shows below. On YOUR phone or PC (not on this Mac):"
 note "  1. open github.com/login/device   2. type the code   3. press Authorize"
-note "Here on the Mac, press Return when it asks. No browser needs to open here."
+note "Nothing to press here on the Mac: it goes on by itself a few seconds after"
+note "you authorize. No browser needs to open here."
 trap 'signout' EXIT
 trap 'stop "interrupted"' INT TERM
 if [ -n "$DRY" ]; then
@@ -113,8 +114,14 @@ elif [ -n "${GH_TOKEN:-}" ]; then
   note "a GitHub token was handed in (GH_TOKEN): no code to approve"
 else
   # GH_BROWSER=true: nothing opens on the Mac, the code is approved elsewhere.
-  GH_BROWSER=/usr/bin/true "$GH" auth login --hostname github.com --git-protocol https --web < "$TTY" \
+  # No keyboard for this one command (< /dev/null): with a keyboard the GitHub
+  # tool shows the code and then waits for a Return before it starts listening
+  # for the approval, so a code approved on the phone left the Mac sitting
+  # silent (the owner's first real run, 2026-11-30). Without one it shows the
+  # code and listens at once.
+  GH_BROWSER=/usr/bin/true "$GH" auth login --hostname github.com --git-protocol https --web < /dev/null \
     || stop "the code was not approved in time. Run this again."
+  note "approved"
 fi
 # git asks the GitHub tool for the sign-in for these commands only: nothing
 # about GitHub is written into the Mac's git settings.
@@ -126,8 +133,8 @@ if [ -d "$REPO/.git" ]; then
   fetch -C "$REPO" pull -q --ff-only "$URL" "$BRANCH" \
     || note "Nova's code could not be updated (files were changed on the Mac?). Her old version still runs."
 else
-  note "copying Nova into $REPO"
-  fetch clone -q -b "$BRANCH" "$URL" "$REPO" \
+  note "copying Nova into $REPO (a few minutes, the lines below show how far it is)"
+  fetch clone --progress -b "$BRANCH" "$URL" "$REPO" \
     || stop "Nova's code could not be fetched. Was the code approved with the GitHub account that owns $SLUG? Run this again."
   # The Mac keeps no address to pull from: the typed line is how she updates.
   run git -C "$REPO" remote remove origin
